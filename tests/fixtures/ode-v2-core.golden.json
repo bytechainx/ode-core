@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "canonical_version": "ode-canonical-json-v1",
+  "note": "跨语言确定性规范化与五态 AST 求值黄金向量：供元仓 Node 参考适配层与 OD-5 获批后的 Rust canonical core 逐字节对拍。",
+  "canonical_vectors": [
+    {
+      "id": "CV-01-key-sort-nested",
+      "input": { "z": 1, "a": { "d": true, "b": null, "c": [3, 1, 2] } },
+      "expected_canonical": "{\"a\":{\"b\":null,\"c\":[3,1,2],\"d\":true},\"z\":1}",
+      "expected_sha256": "sha256:4127185868ac969a6e26314d1e68839835671cd8e13fb9bc2cbd70f005b90e5c"
+    },
+    {
+      "id": "CV-02-preserve-array-order",
+      "input": ["CLOSED", "OPEN", "PROVISIONAL"],
+      "expected_canonical": "[\"CLOSED\",\"OPEN\",\"PROVISIONAL\"]"
+    },
+    {
+      "id": "CV-03-decimal-string-beyond-f64",
+      "input": { "high": "9007199254740992.0001", "open": "9007199254740992.0002" },
+      "expected_canonical": "{\"high\":\"9007199254740992.0001\",\"open\":\"9007199254740992.0002\"}"
+    },
+    {
+      "id": "CV-04-unicode-codepoint-order",
+      "input": { "\uD800\uDC00": 1, "\uFFFD": 2 },
+      "expected_canonical": "{\"\uFFFD\":2,\"\uD800\uDC00\":1}"
+    }
+  ],
+  "ast_vectors": [
+    {
+      "id": "AST-01-exact-decimal-fail",
+      "predicate": { "op": "gte", "left": { "ref": "high" }, "right": { "ref": "open" } },
+      "fields": { "high": { "type": "decimal", "unit": "quote/base" }, "open": { "type": "decimal", "unit": "quote/base" } },
+      "row": { "high": "9007199254740992.0001", "open": "9007199254740992.0002" },
+      "expected_status": "FAIL"
+    },
+    {
+      "id": "AST-02-kleene-and-false-dominates-unknown",
+      "predicate": {
+        "op": "and",
+        "args": [
+          { "op": "gte", "left": { "ref": "high" }, "right": { "ref": "open" } },
+          { "op": "gte", "left": { "ref": "low" }, "right": { "decimal": "0", "unit": "quote/base" } }
+        ]
+      },
+      "fields": {
+        "high": { "type": "decimal", "unit": "quote/base" },
+        "open": { "type": "decimal", "unit": "quote/base" },
+        "low": { "type": "decimal", "unit": "quote/base" }
+      },
+      "row": { "high": "99.00", "open": "100.00" },
+      "expected_status": "FAIL"
+    },
+    {
+      "id": "AST-03-kleene-and-unknown-propagates",
+      "predicate": {
+        "op": "and",
+        "args": [
+          { "op": "gte", "left": { "ref": "high" }, "right": { "ref": "open" } },
+          { "op": "gte", "left": { "ref": "low" }, "right": { "decimal": "0", "unit": "quote/base" } }
+        ]
+      },
+      "fields": {
+        "high": { "type": "decimal", "unit": "quote/base" },
+        "open": { "type": "decimal", "unit": "quote/base" },
+        "low": { "type": "decimal", "unit": "quote/base" }
+      },
+      "row": { "high": "101.00", "open": "100.00" },
+      "expected_status": "UNKNOWN"
+    },
+    {
+      "id": "AST-04-kleene-or-true-dominates-unknown",
+      "predicate": {
+        "op": "or",
+        "args": [
+          { "op": "gte", "left": { "ref": "high" }, "right": { "ref": "open" } },
+          { "op": "gte", "left": { "ref": "low" }, "right": { "decimal": "0", "unit": "quote/base" } }
+        ]
+      },
+      "fields": {
+        "high": { "type": "decimal", "unit": "quote/base" },
+        "open": { "type": "decimal", "unit": "quote/base" },
+        "low": { "type": "decimal", "unit": "quote/base" }
+      },
+      "row": { "high": "101.00", "open": "100.00" },
+      "expected_status": "PASS"
+    },
+    {
+      "id": "AST-05-not-unknown-stays-unknown",
+      "predicate": {
+        "op": "not",
+        "arg": { "op": "gte", "left": { "ref": "low" }, "right": { "decimal": "0", "unit": "quote/base" } }
+      },
+      "fields": { "low": { "type": "decimal", "unit": "quote/base" } },
+      "row": {},
+      "expected_status": "UNKNOWN"
+    },
+    {
+      "id": "AST-06-unit-mismatch-error",
+      "predicate": { "op": "gte", "left": { "ref": "high" }, "right": { "ref": "volume" } },
+      "fields": {
+        "high": { "type": "decimal", "unit": "quote/base" },
+        "volume": { "type": "decimal", "unit": "base" }
+      },
+      "row": { "high": "101.00", "volume": "2.5" },
+      "expected_status": "ERROR"
+    },
+    {
+      "id": "AST-07-float-number-rejected-error",
+      "predicate": { "op": "gte", "left": { "ref": "high" }, "right": { "ref": "open" } },
+      "fields": {
+        "high": { "type": "decimal", "unit": "quote/base" },
+        "open": { "type": "decimal", "unit": "quote/base" }
+      },
+      "row": { "high": 101.25, "open": "100.00" },
+      "expected_status": "ERROR"
+    },
+    {
+      "id": "AST-08-forbidden-operator-eval",
+      "predicate": { "op": "eval", "left": { "ref": "high" }, "right": { "ref": "open" } },
+      "fields": {
+        "high": { "type": "decimal", "unit": "quote/base" },
+        "open": { "type": "decimal", "unit": "quote/base" }
+      },
+      "row": { "high": "101.00", "open": "100.00" },
+      "expected_status": "ERROR"
+    }
+  ]
+}

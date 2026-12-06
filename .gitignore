@@ -1,0 +1,10 @@
+# 构建产物
+/target
+# 锁定依赖版本：与 deny.toml 一并保障供应链可重现（组织基线 R-SEC-009 / R-DEP-005）
+!Cargo.lock
+# graft 代码图谱缓存（可再生）
+/graft/
+# OMC harness 运行状态目录
+.omc/
+# 日志文件（构建/测试/clippy/fmt，可再生）
+*.log

@@ -1,0 +1,50 @@
+[package]
+name = "ode-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+description = "ODE v2.0 canonical Rust semantic core: deterministic canonical JSON, 5-state typed AST evaluator, semantic lock pin, and Kline C-04/Finality runtime boundary invariants"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/bytechainx/ode-core"
+homepage = "https://github.com/bytechainx/ode-core"
+documentation = "https://github.com/bytechainx/ode-core#readme"
+readme = "README.md"
+keywords = ["ontology", "semantics", "ast", "invariants", "kline"]
+categories = ["data-structures", "finance"]
+include = [
+    "src/**/*",
+    "tests/**/*",
+    "README.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "GOVERNANCE.md",
+    "LICENSE-*",
+    "Cargo.toml",
+]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+sha2 = "0.10"
+thiserror = "2"
+
+[lints.rust]
+missing_docs = "deny"
+unreachable_pub = "deny"
+private_interfaces = "deny"
+private_bounds = "deny"
+unused_must_use = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[package.metadata.bytechainx]
+module_id = "ode-core"
+owner = "bytechainx"
+role = "infra"
