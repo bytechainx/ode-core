@@ -140,11 +140,73 @@ pub struct BoundaryViolation {
     pub detail: String,
 }
 
-/// 校验 Kline 运行边界全部核心不变量（C-04 身份、半开窗口、状态迁移守卫与 6 条 OHLC/Volume 不变量）。
+/// v2 有符号毫秒时间戳允许的最小下界（`0000-01-01T00:00:00.000Z`）。
+pub const MIN_SIGNED_EPOCH_MS: i64 = -62_167_219_200_000;
+
+/// v2 有符号毫秒时间戳允许的最大上界（`9999-12-31T23:59:59.999Z`）。
+pub const MAX_SIGNED_EPOCH_MS: i64 = 253_402_300_799_999;
+
+/// v2 有符号纳秒时间戳允许的最小下界（毫秒对齐并排除 `i64::MIN` 溢出隐患，`1677-09-21T00:12:43.146Z`）。
+pub const MIN_SIGNED_UNIX_NS: i64 = -9_223_372_036_854_000_000;
+
+/// v2 有符号纳秒时间戳允许的最大上界（与下界对称，`2262-04-11T23:47:16.854Z`）。
+pub const MAX_SIGNED_UNIX_NS: i64 = 9_223_372_036_854_000_000;
+
+/// v2 显式版本化的有符号 Unix 毫秒时间戳校验（允许 1970 年前合法负 epoch，拒绝越界值）。
+pub fn validate_signed_epoch_ms(epoch_ms: i64) -> Result<(), BoundaryViolation> {
+    if (MIN_SIGNED_EPOCH_MS..=MAX_SIGNED_EPOCH_MS).contains(&epoch_ms) {
+        Ok(())
+    } else {
+        Err(BoundaryViolation {
+            rule_id: "signed-epoch-ms-v2",
+            detail: format!(
+                "signed epoch_ms {epoch_ms} out of bounds [{MIN_SIGNED_EPOCH_MS}, {MAX_SIGNED_EPOCH_MS}]"
+            ),
+        })
+    }
+}
+
+/// v2 显式版本化的有符号 Unix 纳秒时间戳校验（允许 1970 年前合法负 epoch，拒绝越界值与 `i64::MIN`/`i64::MAX`）。
+pub fn validate_signed_unix_ns(unix_ns: i64) -> Result<(), BoundaryViolation> {
+    if (MIN_SIGNED_UNIX_NS..=MAX_SIGNED_UNIX_NS).contains(&unix_ns) {
+        Ok(())
+    } else {
+        Err(BoundaryViolation {
+            rule_id: "signed-unix-ns-v2",
+            detail: format!(
+                "signed unix_ns {unix_ns} out of bounds [{MIN_SIGNED_UNIX_NS}, {MAX_SIGNED_UNIX_NS}]"
+            ),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EpochWindowPolicy {
+    NonNegativeV1,
+    SignedV2,
+}
+
+/// 校验 Kline 运行边界全部核心不变量（v1 合同：非负 epoch、C-04 身份、半开窗口、状态迁移守卫与 6 条 OHLC/Volume 不变量）。
 ///
 /// 返回 `Ok(())` 表示全部通过；返回 `Err(violations)` 包含该事件触发的全部违例（调用方按每事件计 1 次拒绝）。
 pub fn validate_kline_boundary(
     sample: &KlineBoundarySample<'_>,
+) -> Result<(), Vec<BoundaryViolation>> {
+    validate_kline_boundary_with_policy(sample, EpochWindowPolicy::NonNegativeV1)
+}
+
+/// 校验 Kline 运行边界全部核心不变量（v2 合同：允许合法负 epoch 历史窗口并校验有符号毫秒上下界）。
+///
+/// 其余 C-04 身份、半开窗口 `open_time_ms < close_time_exclusive_ms`、状态迁移守卫与 6 条 OHLC/Volume 不变量与 v1 一致。
+pub fn validate_kline_boundary_v2(
+    sample: &KlineBoundarySample<'_>,
+) -> Result<(), Vec<BoundaryViolation>> {
+    validate_kline_boundary_with_policy(sample, EpochWindowPolicy::SignedV2)
+}
+
+fn validate_kline_boundary_with_policy(
+    sample: &KlineBoundarySample<'_>,
+    policy: EpochWindowPolicy,
 ) -> Result<(), Vec<BoundaryViolation>> {
     let mut violations = Vec::new();
 
@@ -155,14 +217,38 @@ pub fn validate_kline_boundary(
         });
     }
 
-    if sample.open_time_ms < 0 || sample.close_time_exclusive_ms <= sample.open_time_ms {
-        violations.push(BoundaryViolation {
-            rule_id: "window-half-open",
-            detail: format!(
-                "invalid half-open window [{}, {})",
-                sample.open_time_ms, sample.close_time_exclusive_ms
-            ),
-        });
+    match policy {
+        EpochWindowPolicy::NonNegativeV1 => {
+            if sample.open_time_ms < 0 || sample.close_time_exclusive_ms <= sample.open_time_ms {
+                violations.push(BoundaryViolation {
+                    rule_id: "window-half-open",
+                    detail: format!(
+                        "invalid half-open window [{}, {})",
+                        sample.open_time_ms, sample.close_time_exclusive_ms
+                    ),
+                });
+            }
+        }
+        EpochWindowPolicy::SignedV2 => {
+            for ts in [
+                sample.open_time_ms,
+                sample.close_time_exclusive_ms,
+                sample.available_at_ms,
+            ] {
+                if let Err(violation) = validate_signed_epoch_ms(ts) {
+                    violations.push(violation);
+                }
+            }
+            if sample.close_time_exclusive_ms <= sample.open_time_ms {
+                violations.push(BoundaryViolation {
+                    rule_id: "window-half-open",
+                    detail: format!(
+                        "invalid half-open window [{}, {})",
+                        sample.open_time_ms, sample.close_time_exclusive_ms
+                    ),
+                });
+            }
+        }
     }
 
     // 状态迁移与时间守卫（对齐 runtime-observability.mjs permittedTransition）
@@ -253,5 +339,150 @@ pub fn validate_kline_boundary(
         Ok(())
     } else {
         Err(violations)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        validate_kline_boundary, validate_kline_boundary_v2, validate_signed_epoch_ms,
+        validate_signed_unix_ns, C04SeriesKey, FinalityKind, KlineBoundarySample,
+        KlineLifecycleState, MAX_SIGNED_EPOCH_MS, MAX_SIGNED_UNIX_NS, MIN_SIGNED_EPOCH_MS,
+        MIN_SIGNED_UNIX_NS,
+    };
+
+    fn sample_key() -> C04SeriesKey {
+        C04SeriesKey {
+            venue_id: "binance".to_owned(),
+            market_type: "spot".to_owned(),
+            instrument_id: "BTCUSDT".to_owned(),
+            interval: "1m".to_owned(),
+            price_kind: "last".to_owned(),
+            currency_basis: "quote".to_owned(),
+            session_calendar: "24x7_utc".to_owned(),
+        }
+    }
+
+    fn sample_kline<'a>(
+        key: &'a C04SeriesKey,
+        open_time_ms: i64,
+        close_time_exclusive_ms: i64,
+        available_at_ms: i64,
+        state: KlineLifecycleState,
+    ) -> KlineBoundarySample<'a> {
+        KlineBoundarySample {
+            series_key: key,
+            open_time_ms,
+            close_time_exclusive_ms,
+            available_at_ms,
+            state,
+            prev_state: None,
+            transition_reason: None,
+            finality: FinalityKind::Provisional,
+            open: "100.0",
+            high: "105.0",
+            low: "99.5",
+            close: "102.0",
+            volume: "10.0",
+        }
+    }
+
+    #[test]
+    fn v1_kline_boundary_still_rejects_negative_epoch() {
+        let key = sample_key();
+        let negative_sample = sample_kline(&key, -60_000, 0, -30_000, KlineLifecycleState::Open);
+        let errs = validate_kline_boundary(&negative_sample)
+            .expect_err("v1 contract must keep rejecting negative open_time_ms");
+        assert!(errs.iter().any(|v| v.rule_id == "window-half-open"));
+    }
+
+    #[test]
+    fn signed_epoch_ms_accepts_negative_and_bounds_and_rejects_out_of_range() {
+        for valid in [
+            MIN_SIGNED_EPOCH_MS,
+            -2_208_988_800_000,
+            -1_000,
+            -1,
+            0,
+            1_735_689_600_000,
+            MAX_SIGNED_EPOCH_MS,
+        ] {
+            assert!(
+                validate_signed_epoch_ms(valid).is_ok(),
+                "expected valid signed epoch_ms={valid}"
+            );
+        }
+
+        for invalid in [
+            i64::MIN,
+            MIN_SIGNED_EPOCH_MS - 1,
+            MAX_SIGNED_EPOCH_MS + 1,
+            i64::MAX,
+        ] {
+            let err = validate_signed_epoch_ms(invalid)
+                .expect_err("out-of-bounds signed epoch_ms must fail");
+            assert_eq!(err.rule_id, "signed-epoch-ms-v2");
+        }
+    }
+
+    #[test]
+    fn signed_unix_ns_accepts_negative_and_bounds_and_rejects_out_of_range() {
+        for valid in [
+            MIN_SIGNED_UNIX_NS,
+            -2_208_988_800_000_000_000,
+            -1_000_000_000,
+            -1,
+            0,
+            1_735_689_600_000_000_000,
+            MAX_SIGNED_UNIX_NS,
+        ] {
+            assert!(
+                validate_signed_unix_ns(valid).is_ok(),
+                "expected valid signed unix_ns={valid}"
+            );
+        }
+
+        for invalid in [
+            i64::MIN,
+            MIN_SIGNED_UNIX_NS - 1,
+            MAX_SIGNED_UNIX_NS + 1,
+            i64::MAX,
+        ] {
+            let err = validate_signed_unix_ns(invalid)
+                .expect_err("out-of-bounds signed unix_ns must fail");
+            assert_eq!(err.rule_id, "signed-unix-ns-v2");
+        }
+    }
+
+    #[test]
+    fn v2_kline_boundary_accepts_negative_epoch_and_rejects_out_of_bounds() {
+        let key = sample_key();
+        let valid_open = sample_kline(&key, -60_000, 0, -30_000, KlineLifecycleState::Open);
+        assert!(validate_kline_boundary_v2(&valid_open).is_ok());
+
+        let valid_closed = sample_kline(
+            &key,
+            -2_208_988_800_000,
+            -2_208_988_740_000,
+            -2_208_988_740_000,
+            KlineLifecycleState::Closed,
+        );
+        assert!(validate_kline_boundary_v2(&valid_closed).is_ok());
+
+        let inverted_window = sample_kline(&key, -1_000, -1_000, -2_000, KlineLifecycleState::Open);
+        let errs =
+            validate_kline_boundary_v2(&inverted_window).expect_err("empty window must fail");
+        assert!(errs.iter().any(|v| v.rule_id == "window-half-open"));
+
+        let out_of_bounds = sample_kline(
+            &key,
+            MIN_SIGNED_EPOCH_MS - 1,
+            0,
+            -1_000,
+            KlineLifecycleState::Open,
+        );
+        let errs = validate_kline_boundary_v2(&out_of_bounds)
+            .expect_err("out-of-bounds signed epoch must fail");
+        assert!(errs.iter().any(|v| v.rule_id == "signed-epoch-ms-v2"));
     }
 }

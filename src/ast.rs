@@ -419,8 +419,8 @@ fn parse_safe_int(v: &Value) -> Result<i64, String> {
     let parsed: i64 = raw
         .parse()
         .map_err(|_| format!("integer out of i64 range: {raw}"))?;
-    const MAX_SAFE_INT: i64 = (1_i64 << 53) - 1;
-    if parsed.abs() > MAX_SAFE_INT {
+    const MAX_SAFE_INT: u64 = (1_u64 << 53) - 1;
+    if parsed.unsigned_abs() > MAX_SAFE_INT {
         return Err(format!("integer outside JS safe range: {parsed}"));
     }
     Ok(parsed)
@@ -465,4 +465,117 @@ pub fn evaluate_predicate(
         ops: 0,
     };
     ctx.eval(predicate, 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use serde_json::{json, Map, Value};
+
+    use super::{evaluate_predicate, EvalBudget, EvalStatus, FieldSpec};
+
+    fn int_fields() -> BTreeMap<String, FieldSpec> {
+        let mut fields = BTreeMap::new();
+        fields.insert(
+            "n".to_owned(),
+            FieldSpec {
+                field_type: "int".to_owned(),
+                unit: Some("count".to_owned()),
+            },
+        );
+        fields
+    }
+
+    fn ts_fields() -> BTreeMap<String, FieldSpec> {
+        let mut fields = BTreeMap::new();
+        fields.insert(
+            "ts".to_owned(),
+            FieldSpec {
+                field_type: "timestamp_ms".to_owned(),
+                unit: Some("ms".to_owned()),
+            },
+        );
+        fields
+    }
+
+    #[test]
+    fn i64_min_in_row_int_does_not_panic_and_returns_error() {
+        let predicate = json!({
+            "op": "gte",
+            "left": { "ref": "n" },
+            "right": { "int": 0 }
+        });
+        let mut row = Map::new();
+        row.insert("n".to_owned(), json!(i64::MIN));
+
+        let outcome = evaluate_predicate(&predicate, &int_fields(), &row, EvalBudget::default());
+        assert_eq!(outcome.status, EvalStatus::Error);
+        assert!(outcome
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.contains("JS safe range")));
+    }
+
+    #[test]
+    fn i64_min_in_row_timestamp_ms_does_not_panic_and_returns_error() {
+        let predicate = json!({
+            "op": "eq",
+            "left": { "ref": "ts" },
+            "right": { "ref": "ts" }
+        });
+        let mut row = Map::new();
+        row.insert("ts".to_owned(), json!(i64::MIN));
+
+        let outcome = evaluate_predicate(&predicate, &ts_fields(), &row, EvalBudget::default());
+        assert_eq!(outcome.status, EvalStatus::Error);
+        assert!(outcome
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.contains("JS safe range")));
+    }
+
+    #[test]
+    fn i64_min_in_ast_int_literal_does_not_panic_and_returns_error() {
+        let predicate = json!({
+            "op": "eq",
+            "left": { "ref": "n" },
+            "right": { "int": i64::MIN }
+        });
+        let mut row = Map::new();
+        row.insert("n".to_owned(), json!(0));
+
+        let outcome = evaluate_predicate(&predicate, &int_fields(), &row, EvalBudget::default());
+        assert_eq!(outcome.status, EvalStatus::Error);
+        assert!(outcome
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.contains("JS safe range")));
+    }
+
+    #[test]
+    fn js_safe_int_bounds_accept_extremes_and_reject_overflow() {
+        const MAX_SAFE: i64 = (1_i64 << 53) - 1;
+        let predicate = json!({
+            "op": "lte",
+            "left": { "ref": "n" },
+            "right": { "int": MAX_SAFE }
+        });
+
+        for valid in [-MAX_SAFE, -1, 0, MAX_SAFE] {
+            let mut row = Map::new();
+            row.insert("n".to_owned(), Value::from(valid));
+            let outcome =
+                evaluate_predicate(&predicate, &int_fields(), &row, EvalBudget::default());
+            assert_eq!(outcome.status, EvalStatus::Pass, "valid={valid}");
+        }
+
+        for invalid in [i64::MIN, -MAX_SAFE - 1, MAX_SAFE + 1, i64::MAX] {
+            let mut row = Map::new();
+            row.insert("n".to_owned(), Value::from(invalid));
+            let outcome =
+                evaluate_predicate(&predicate, &int_fields(), &row, EvalBudget::default());
+            assert_eq!(outcome.status, EvalStatus::Error, "invalid={invalid}");
+        }
+    }
 }
