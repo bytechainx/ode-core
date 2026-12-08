@@ -16,6 +16,10 @@ pub const CANONICAL_VERSION: &str = "ode-canonical-json-v1";
 /// - Object 键按 Unicode 标量值（codepoint）升序排列（Rust `BTreeMap<&str, _>` 天然为 UTF-8 / codepoint 序）；
 /// - Array 严格保留原有顺序；
 /// - 数值保留原始 JSON 表达（依赖 `serde_json` `arbitrary_precision`）。
+///
+/// # Errors
+///
+/// 当字符串键或值序列化为 JSON 失败时返回 [`OdeError::Canonicalization`]。
 pub fn canonical_json(value: &Value) -> Result<String, OdeError> {
     let mut out = String::new();
     write_canonical(value, &mut out)?;
@@ -76,6 +80,10 @@ pub fn sha256_prefixed(bytes: &[u8]) -> String {
 }
 
 /// 计算任意 `serde_json::Value` 的规范化 SHA-256 摘要。
+///
+/// # Errors
+///
+/// 当内部 [`canonical_json`] 规范化序列化失败时返回 [`OdeError::Canonicalization`]。
 pub fn canonical_sha256(value: &Value) -> Result<String, OdeError> {
     let encoded = canonical_json(value)?;
     Ok(sha256_prefixed(encoded.as_bytes()))

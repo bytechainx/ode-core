@@ -17,6 +17,7 @@ use thiserror::Error;
 
 /// ODE canonical core 统一错误类型。
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum OdeError {
     /// 非法十进制字面量（或试图传入 JSON 浮点数）。
     #[error("invalid decimal literal: {0}")]

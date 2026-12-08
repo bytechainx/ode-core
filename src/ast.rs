@@ -11,6 +11,7 @@ use crate::decimal::ExactDecimal;
 /// 五态规则求值结论。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[non_exhaustive]
 pub enum EvalStatus {
     /// 规则通过。
     Pass,
@@ -101,8 +102,9 @@ impl TypedValue {
     fn cmp_ordered(&self, other: &Self) -> Option<std::cmp::Ordering> {
         match (self, other) {
             (Self::Decimal(a), Self::Decimal(b)) => Some(a.cmp(b)),
-            (Self::Int(a), Self::Int(b)) => Some(a.cmp(b)),
-            (Self::TimestampMs(a), Self::TimestampMs(b)) => Some(a.cmp(b)),
+            (Self::Int(a), Self::Int(b)) | (Self::TimestampMs(a), Self::TimestampMs(b)) => {
+                Some(a.cmp(b))
+            }
             _ => None,
         }
     }
@@ -124,7 +126,7 @@ struct EvalCtx<'a> {
     ops: usize,
 }
 
-impl<'a> EvalCtx<'a> {
+impl EvalCtx<'_> {
     fn tick(&mut self, depth: usize) -> Result<(), String> {
         self.ops += 1;
         if depth > self.budget.max_depth {
@@ -409,6 +411,7 @@ impl<'a> EvalCtx<'a> {
 }
 
 fn parse_safe_int(v: &Value) -> Result<i64, String> {
+    const MAX_SAFE_INT: u64 = (1_u64 << 53) - 1;
     let raw = v
         .as_number()
         .ok_or_else(|| "expected JSON integer".to_owned())?
@@ -419,7 +422,6 @@ fn parse_safe_int(v: &Value) -> Result<i64, String> {
     let parsed: i64 = raw
         .parse()
         .map_err(|_| format!("integer out of i64 range: {raw}"))?;
-    const MAX_SAFE_INT: u64 = (1_u64 << 53) - 1;
     if parsed.unsigned_abs() > MAX_SAFE_INT {
         return Err(format!("integer outside JS safe range: {parsed}"));
     }

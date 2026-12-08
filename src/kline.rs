@@ -29,6 +29,10 @@ pub struct C04SeriesKey {
 
 impl C04SeriesKey {
     /// 校验七字段非空且不含分隔符 `|`，返回规范系列键字符串。
+    ///
+    /// # Errors
+    ///
+    /// 当任一字段为空、包含首尾空白或分隔符 `|` 时返回 [`OdeError::InvalidSeriesKey`]。
     pub fn canonical_key(&self) -> Result<String, OdeError> {
         let parts = [
             ("venue_id", self.venue_id.as_str()),
@@ -60,6 +64,10 @@ impl C04SeriesKey {
     }
 
     /// 派生确定性 `series_id`（`sha256:<64 hex>`）。
+    ///
+    /// # Errors
+    ///
+    /// 当 [`C04SeriesKey::canonical_key`] 校验失败时返回 [`OdeError::InvalidSeriesKey`]。
     pub fn series_id(&self) -> Result<String, OdeError> {
         let key = self.canonical_key()?;
         Ok(sha256_prefixed(key.as_bytes()))
@@ -69,6 +77,7 @@ impl C04SeriesKey {
 /// Kline 生命周期运行态（仅 `Open` 与 `Closed`，禁止 `Closed -> Open` 重开）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[non_exhaustive]
 pub enum KlineLifecycleState {
     /// 窗口尚未闭合。
     Open,
@@ -79,6 +88,7 @@ pub enum KlineLifecycleState {
 /// 闭合态重复或修订原因（用于 `Closed -> Closed` 受控幂等/修订流转）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum TransitionReason {
     /// 幂等重复收盘推送。
     IdempotentDuplicate,
@@ -89,6 +99,7 @@ pub enum TransitionReason {
 /// 四态 `Finality` 独立维度（保留 `Unknown`，禁止折叠）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum FinalityKind {
     /// 交易所原生终态。
     NativeFinal,
@@ -153,6 +164,10 @@ pub const MIN_SIGNED_UNIX_NS: i64 = -9_223_372_036_854_000_000;
 pub const MAX_SIGNED_UNIX_NS: i64 = 9_223_372_036_854_000_000;
 
 /// v2 显式版本化的有符号 Unix 毫秒时间戳校验（允许 1970 年前合法负 epoch，拒绝越界值）。
+///
+/// # Errors
+///
+/// 当 `epoch_ms` 超出 `[MIN_SIGNED_EPOCH_MS, MAX_SIGNED_EPOCH_MS]` 时返回 [`BoundaryViolation`]。
 pub fn validate_signed_epoch_ms(epoch_ms: i64) -> Result<(), BoundaryViolation> {
     if (MIN_SIGNED_EPOCH_MS..=MAX_SIGNED_EPOCH_MS).contains(&epoch_ms) {
         Ok(())
@@ -167,6 +182,10 @@ pub fn validate_signed_epoch_ms(epoch_ms: i64) -> Result<(), BoundaryViolation> 
 }
 
 /// v2 显式版本化的有符号 Unix 纳秒时间戳校验（允许 1970 年前合法负 epoch，拒绝越界值与 `i64::MIN`/`i64::MAX`）。
+///
+/// # Errors
+///
+/// 当 `unix_ns` 超出 `[MIN_SIGNED_UNIX_NS, MAX_SIGNED_UNIX_NS]` 时返回 [`BoundaryViolation`]。
 pub fn validate_signed_unix_ns(unix_ns: i64) -> Result<(), BoundaryViolation> {
     if (MIN_SIGNED_UNIX_NS..=MAX_SIGNED_UNIX_NS).contains(&unix_ns) {
         Ok(())
@@ -189,6 +208,11 @@ enum EpochWindowPolicy {
 /// 校验 Kline 运行边界全部核心不变量（v1 合同：非负 epoch、C-04 身份、半开窗口、状态迁移守卫与 6 条 OHLC/Volume 不变量）。
 ///
 /// 返回 `Ok(())` 表示全部通过；返回 `Err(violations)` 包含该事件触发的全部违例（调用方按每事件计 1 次拒绝）。
+///
+/// # Errors
+///
+/// 当 C-04 系列键、半开时间窗口、状态迁移或任一条 OHLC/Volume 精确十进制不变量被违反时，
+/// 返回包含全部违例项的 `Vec<BoundaryViolation>`。
 pub fn validate_kline_boundary(
     sample: &KlineBoundarySample<'_>,
 ) -> Result<(), Vec<BoundaryViolation>> {
@@ -198,6 +222,11 @@ pub fn validate_kline_boundary(
 /// 校验 Kline 运行边界全部核心不变量（v2 合同：允许合法负 epoch 历史窗口并校验有符号毫秒上下界）。
 ///
 /// 其余 C-04 身份、半开窗口 `open_time_ms < close_time_exclusive_ms`、状态迁移守卫与 6 条 OHLC/Volume 不变量与 v1 一致。
+///
+/// # Errors
+///
+/// 当有符号时间戳越界，或 C-04 系列键、半开时间窗口、状态迁移、任一条 OHLC/Volume 精确十进制不变量被违反时，
+/// 返回包含全部违例项的 `Vec<BoundaryViolation>`。
 pub fn validate_kline_boundary_v2(
     sample: &KlineBoundarySample<'_>,
 ) -> Result<(), Vec<BoundaryViolation>> {
@@ -253,16 +282,10 @@ fn validate_kline_boundary_with_policy(
 
     // 状态迁移与时间守卫（对齐 runtime-observability.mjs permittedTransition）
     let transition_ok = match (sample.prev_state, sample.state) {
-        (None, KlineLifecycleState::Open) => {
+        (None | Some(KlineLifecycleState::Open), KlineLifecycleState::Open) => {
             sample.available_at_ms < sample.close_time_exclusive_ms
         }
-        (None, KlineLifecycleState::Closed) => {
-            sample.available_at_ms >= sample.close_time_exclusive_ms
-        }
-        (Some(KlineLifecycleState::Open), KlineLifecycleState::Open) => {
-            sample.available_at_ms < sample.close_time_exclusive_ms
-        }
-        (Some(KlineLifecycleState::Open), KlineLifecycleState::Closed) => {
+        (None | Some(KlineLifecycleState::Open), KlineLifecycleState::Closed) => {
             sample.available_at_ms >= sample.close_time_exclusive_ms
         }
         (Some(KlineLifecycleState::Closed), KlineLifecycleState::Closed) => matches!(
@@ -289,38 +312,38 @@ fn validate_kline_boundary_with_policy(
     let volume = ExactDecimal::from_str(sample.volume);
 
     match (open, high, low, close, volume) {
-        (Ok(o), Ok(h), Ok(l), Ok(c), Ok(v)) => {
-            if l > o {
+        (Ok(open_px), Ok(high_px), Ok(low_px), Ok(close_px), Ok(vol)) => {
+            if low_px > open_px {
                 violations.push(BoundaryViolation {
                     rule_id: "urn:zonecnh:crypto-market-data:kline:low-open",
                     detail: "low must be <= open".to_owned(),
                 });
             }
-            if l > c {
+            if low_px > close_px {
                 violations.push(BoundaryViolation {
                     rule_id: "urn:zonecnh:crypto-market-data:kline:low-close",
                     detail: "low must be <= close".to_owned(),
                 });
             }
-            if h < o {
+            if high_px < open_px {
                 violations.push(BoundaryViolation {
                     rule_id: "urn:zonecnh:crypto-market-data:kline:high-open",
                     detail: "high must be >= open".to_owned(),
                 });
             }
-            if h < c {
+            if high_px < close_px {
                 violations.push(BoundaryViolation {
                     rule_id: "urn:zonecnh:crypto-market-data:kline:high-close",
                     detail: "high must be >= close".to_owned(),
                 });
             }
-            if h < l {
+            if high_px < low_px {
                 violations.push(BoundaryViolation {
                     rule_id: "urn:zonecnh:crypto-market-data:kline:high-low",
                     detail: "high must be >= low".to_owned(),
                 });
             }
-            if v.is_negative() {
+            if vol.is_negative() {
                 violations.push(BoundaryViolation {
                     rule_id: "urn:zonecnh:crypto-market-data:kline:volume-nonnegative",
                     detail: "volume must be >= 0".to_owned(),
@@ -363,13 +386,13 @@ mod tests {
         }
     }
 
-    fn sample_kline<'a>(
-        key: &'a C04SeriesKey,
+    fn sample_kline(
+        key: &C04SeriesKey,
         open_time_ms: i64,
         close_time_exclusive_ms: i64,
         available_at_ms: i64,
         state: KlineLifecycleState,
-    ) -> KlineBoundarySample<'a> {
+    ) -> KlineBoundarySample<'_> {
         KlineBoundarySample {
             series_key: key,
             open_time_ms,

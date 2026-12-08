@@ -1,5 +1,4 @@
 //! Cross-language golden vector and runtime boundary conformance tests for `ode-core`.
-#![allow(clippy::expect_used)]
 use std::collections::BTreeMap;
 
 use ode_core::ast::{evaluate_predicate, EvalBudget, EvalStatus, FieldSpec};

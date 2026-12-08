@@ -18,7 +18,12 @@ pub struct SemanticLockPin {
 }
 
 impl SemanticLockPin {
-    /// 校验锁格式合法性（精确 SemVer 与 `sha256:` 64 位十六进制摘要）。
+    /// 校验锁格式合法性（精确 `SemVer` 与 `sha256:` 64 位十六进制摘要）。
+    ///
+    /// # Errors
+    ///
+    /// 当 `domain` 为空、`version` 不是精确三段式 `SemVer`，或任一摘要不符合
+    /// `sha256:<64 hex>` 格式时返回 [`OdeError::LockMismatch`]。
     pub fn validate_format(&self) -> Result<(), OdeError> {
         if self.domain.trim().is_empty() {
             return Err(OdeError::LockMismatch(
@@ -47,6 +52,11 @@ impl SemanticLockPin {
     }
 
     /// 核对运行期观察到的语义锁摘要是否与钉住锁一致。
+    ///
+    /// # Errors
+    ///
+    /// 当锁格式校验失败或 `observed_lock_digest` 与 `lock_digest` 不一致时返回
+    /// [`OdeError::LockMismatch`]。
     pub fn verify_lock_digest(&self, observed_lock_digest: &str) -> Result<(), OdeError> {
         self.validate_format()?;
         if self.lock_digest != observed_lock_digest {
