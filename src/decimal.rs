@@ -49,9 +49,7 @@ impl FromStr for ExactDecimal {
             return Err(OdeError::InvalidDecimal(input.to_owned()));
         }
         let mut parts = rest.split('.');
-        let int_raw = parts
-            .next()
-            .ok_or_else(|| OdeError::InvalidDecimal(input.to_owned()))?;
+        let int_raw = parts.next().ok_or_else(|| OdeError::InvalidDecimal(input.to_owned()))?;
         let frac_raw = parts.next();
         if parts.next().is_some() {
             return Err(OdeError::InvalidDecimal(input.to_owned()));
@@ -71,11 +69,7 @@ impl FromStr for ExactDecimal {
         let int_digits = int_raw.trim_start_matches('0').to_owned();
         let frac_digits = frac_part.trim_end_matches('0').to_owned();
         let is_zero = int_digits.is_empty() && frac_digits.is_empty();
-        Ok(Self {
-            negative: negative && !is_zero,
-            int_digits,
-            frac_digits,
-        })
+        Ok(Self { negative: negative && !is_zero, int_digits, frac_digits })
     }
 }
 

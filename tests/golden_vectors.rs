@@ -80,10 +80,7 @@ fn kline_boundary_and_c04_identity_invariants() {
         currency_basis: "quote".to_owned(),
         session_calendar: "24x7_utc".to_owned(),
     };
-    let mark_key = C04SeriesKey {
-        price_kind: "mark".to_owned(),
-        ..last_key.clone()
-    };
+    let mark_key = C04SeriesKey { price_kind: "mark".to_owned(), ..last_key.clone() };
     assert_ne!(
         last_key.series_id().expect("last series_id"),
         mark_key.series_id().expect("mark series_id")
@@ -127,11 +124,7 @@ fn kline_boundary_and_c04_identity_invariants() {
     assert!(validate_kline_boundary(&idempotent_closed).is_ok());
 
     // Negative volume & high < open must fail with exact rule IDs
-    let bad_ohlcv = KlineBoundarySample {
-        high: "94000.0",
-        volume: "-0.1",
-        ..valid_open
-    };
+    let bad_ohlcv = KlineBoundarySample { high: "94000.0", volume: "-0.1", ..valid_open };
     let ohlcv_errs = validate_kline_boundary(&bad_ohlcv).expect_err("bad ohlcv must fail");
     assert!(ohlcv_errs
         .iter()
@@ -150,13 +143,8 @@ fn semantic_lock_pin_rejects_latest_and_digest_drift() {
         canonical_semantic_digest: format!("sha256:{}", "b".repeat(64)),
     };
     assert!(valid_pin.verify_lock_digest(&valid_pin.lock_digest).is_ok());
-    assert!(valid_pin
-        .verify_lock_digest(&format!("sha256:{}", "c".repeat(64)))
-        .is_err());
+    assert!(valid_pin.verify_lock_digest(&format!("sha256:{}", "c".repeat(64))).is_err());
 
-    let latest_pin = SemanticLockPin {
-        version: "latest".to_owned(),
-        ..valid_pin
-    };
+    let latest_pin = SemanticLockPin { version: "latest".to_owned(), ..valid_pin };
     assert!(latest_pin.validate_format().is_err());
 }
