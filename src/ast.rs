@@ -47,10 +47,7 @@ pub struct EvalBudget {
 
 impl Default for EvalBudget {
     fn default() -> Self {
-        Self {
-            max_depth: 32,
-            max_ops: 256,
-        }
+        Self { max_depth: 32, max_ops: 256 }
     }
 }
 
@@ -65,17 +62,11 @@ pub struct EvalOutcome {
 
 impl EvalOutcome {
     fn ok(status: EvalStatus) -> Self {
-        Self {
-            status,
-            reason: None,
-        }
+        Self { status, reason: None }
     }
 
     fn err(reason: impl Into<String>) -> Self {
-        Self {
-            status: EvalStatus::Error,
-            reason: Some(reason.into()),
-        }
+        Self { status: EvalStatus::Error, reason: Some(reason.into()) }
     }
 }
 
@@ -113,10 +104,7 @@ impl TypedValue {
 #[derive(Debug, Clone)]
 enum Operand {
     Missing,
-    Value {
-        value: TypedValue,
-        unit: Option<String>,
-    },
+    Value { value: TypedValue, unit: Option<String> },
 }
 
 struct EvalCtx<'a> {
@@ -130,10 +118,7 @@ impl EvalCtx<'_> {
     fn tick(&mut self, depth: usize) -> Result<(), String> {
         self.ops += 1;
         if depth > self.budget.max_depth {
-            return Err(format!(
-                "AST depth exceeds budget {}",
-                self.budget.max_depth
-            ));
+            return Err(format!("AST depth exceeds budget {}", self.budget.max_depth));
         }
         if self.ops > self.budget.max_ops {
             return Err(format!("AST ops exceed budget {}", self.budget.max_ops));
@@ -142,13 +127,10 @@ impl EvalCtx<'_> {
     }
 
     fn resolve_operand(&self, node: &Value) -> Result<Operand, String> {
-        let obj = node
-            .as_object()
-            .ok_or_else(|| "AST operand must be a JSON object".to_owned())?;
+        let obj = node.as_object().ok_or_else(|| "AST operand must be a JSON object".to_owned())?;
         if let Some(ref_val) = obj.get("ref") {
-            let field_name = ref_val
-                .as_str()
-                .ok_or_else(|| "operand.ref must be string".to_owned())?;
+            let field_name =
+                ref_val.as_str().ok_or_else(|| "operand.ref must be string".to_owned())?;
             let spec = self
                 .fields
                 .get(field_name)
@@ -158,24 +140,14 @@ impl EvalCtx<'_> {
                 Some(v) => v,
             };
             let typed = parse_typed_value(raw, &spec.field_type)?;
-            return Ok(Operand::Value {
-                value: typed,
-                unit: spec.unit.clone(),
-            });
+            return Ok(Operand::Value { value: typed, unit: spec.unit.clone() });
         }
         if let Some(dec_val) = obj.get("decimal") {
-            let raw = dec_val
-                .as_str()
-                .ok_or_else(|| "decimal literal must be string".to_owned())?;
+            let raw =
+                dec_val.as_str().ok_or_else(|| "decimal literal must be string".to_owned())?;
             let parsed = ExactDecimal::from_str(raw).map_err(|e| e.to_string())?;
-            let unit = obj
-                .get("unit")
-                .and_then(Value::as_str)
-                .map(ToOwned::to_owned);
-            return Ok(Operand::Value {
-                value: TypedValue::Decimal(parsed),
-                unit,
-            });
+            let unit = obj.get("unit").and_then(Value::as_str).map(ToOwned::to_owned);
+            return Ok(Operand::Value { value: TypedValue::Decimal(parsed), unit });
         }
         if let Some(int_val) = obj.get("int") {
             let n = parse_safe_int(int_val)?;
@@ -184,38 +156,25 @@ impl EvalCtx<'_> {
                 .and_then(Value::as_str)
                 .map(ToOwned::to_owned)
                 .or_else(|| Some("count".to_owned()));
-            return Ok(Operand::Value {
-                value: TypedValue::Int(n),
-                unit,
-            });
+            return Ok(Operand::Value { value: TypedValue::Int(n), unit });
         }
         if let Some(str_val) = obj.get("string") {
-            let s = str_val
-                .as_str()
-                .ok_or_else(|| "string literal must be string".to_owned())?;
+            let s = str_val.as_str().ok_or_else(|| "string literal must be string".to_owned())?;
             let unit = obj
                 .get("unit")
                 .and_then(Value::as_str)
                 .map(ToOwned::to_owned)
                 .or_else(|| Some("text".to_owned()));
-            return Ok(Operand::Value {
-                value: TypedValue::String(s.to_owned()),
-                unit,
-            });
+            return Ok(Operand::Value { value: TypedValue::String(s.to_owned()), unit });
         }
         if let Some(bool_val) = obj.get("bool") {
-            let b = bool_val
-                .as_bool()
-                .ok_or_else(|| "bool literal must be boolean".to_owned())?;
+            let b = bool_val.as_bool().ok_or_else(|| "bool literal must be boolean".to_owned())?;
             let unit = obj
                 .get("unit")
                 .and_then(Value::as_str)
                 .map(ToOwned::to_owned)
                 .or_else(|| Some("bool".to_owned()));
-            return Ok(Operand::Value {
-                value: TypedValue::Bool(b),
-                unit,
-            });
+            return Ok(Operand::Value { value: TypedValue::Bool(b), unit });
         }
         Err("unsupported AST operand shape".to_owned())
     }
@@ -322,16 +281,7 @@ impl EvalCtx<'_> {
         };
         match (left, right) {
             (Operand::Missing, _) | (_, Operand::Missing) => EvalOutcome::ok(EvalStatus::Unknown),
-            (
-                Operand::Value {
-                    value: lv,
-                    unit: lu,
-                },
-                Operand::Value {
-                    value: rv,
-                    unit: ru,
-                },
-            ) => {
+            (Operand::Value { value: lv, unit: lu }, Operand::Value { value: rv, unit: ru }) => {
                 if lv.type_name() != rv.type_name() {
                     return EvalOutcome::err(format!(
                         "type mismatch: {} vs {}",
@@ -362,11 +312,7 @@ impl EvalCtx<'_> {
                     }
                     _ => false,
                 };
-                EvalOutcome::ok(if passed {
-                    EvalStatus::Pass
-                } else {
-                    EvalStatus::Fail
-                })
+                EvalOutcome::ok(if passed { EvalStatus::Pass } else { EvalStatus::Fail })
             }
         }
     }
@@ -381,11 +327,7 @@ impl EvalCtx<'_> {
             Ok(v) => v,
             Err(e) => return EvalOutcome::err(e),
         };
-        let Operand::Value {
-            value: lv,
-            unit: lu,
-        } = left
-        else {
+        let Operand::Value { value: lv, unit: lu } = left else {
             return EvalOutcome::ok(EvalStatus::Unknown);
         };
         let mut matched = false;
@@ -402,26 +344,17 @@ impl EvalCtx<'_> {
                 matched = true;
             }
         }
-        EvalOutcome::ok(if matched {
-            EvalStatus::Pass
-        } else {
-            EvalStatus::Fail
-        })
+        EvalOutcome::ok(if matched { EvalStatus::Pass } else { EvalStatus::Fail })
     }
 }
 
 fn parse_safe_int(v: &Value) -> Result<i64, String> {
     const MAX_SAFE_INT: u64 = (1_u64 << 53) - 1;
-    let raw = v
-        .as_number()
-        .ok_or_else(|| "expected JSON integer".to_owned())?
-        .to_string();
+    let raw = v.as_number().ok_or_else(|| "expected JSON integer".to_owned())?.to_string();
     if raw.contains('.') || raw.contains('e') || raw.contains('E') {
         return Err(format!("float number rejected for integer field: {raw}"));
     }
-    let parsed: i64 = raw
-        .parse()
-        .map_err(|_| format!("integer out of i64 range: {raw}"))?;
+    let parsed: i64 = raw.parse().map_err(|_| format!("integer out of i64 range: {raw}"))?;
     if parsed.unsigned_abs() > MAX_SAFE_INT {
         return Err(format!("integer outside JS safe range: {parsed}"));
     }
@@ -460,12 +393,7 @@ pub fn evaluate_predicate(
     row: &serde_json::Map<String, Value>,
     budget: EvalBudget,
 ) -> EvalOutcome {
-    let mut ctx = EvalCtx {
-        fields,
-        row,
-        budget,
-        ops: 0,
-    };
+    let mut ctx = EvalCtx { fields, row, budget, ops: 0 };
     ctx.eval(predicate, 0)
 }
 
@@ -481,10 +409,7 @@ mod tests {
         let mut fields = BTreeMap::new();
         fields.insert(
             "n".to_owned(),
-            FieldSpec {
-                field_type: "int".to_owned(),
-                unit: Some("count".to_owned()),
-            },
+            FieldSpec { field_type: "int".to_owned(), unit: Some("count".to_owned()) },
         );
         fields
     }
@@ -493,10 +418,7 @@ mod tests {
         let mut fields = BTreeMap::new();
         fields.insert(
             "ts".to_owned(),
-            FieldSpec {
-                field_type: "timestamp_ms".to_owned(),
-                unit: Some("ms".to_owned()),
-            },
+            FieldSpec { field_type: "timestamp_ms".to_owned(), unit: Some("ms".to_owned()) },
         );
         fields
     }
@@ -513,10 +435,7 @@ mod tests {
 
         let outcome = evaluate_predicate(&predicate, &int_fields(), &row, EvalBudget::default());
         assert_eq!(outcome.status, EvalStatus::Error);
-        assert!(outcome
-            .reason
-            .as_deref()
-            .is_some_and(|r| r.contains("JS safe range")));
+        assert!(outcome.reason.as_deref().is_some_and(|r| r.contains("JS safe range")));
     }
 
     #[test]
@@ -531,10 +450,7 @@ mod tests {
 
         let outcome = evaluate_predicate(&predicate, &ts_fields(), &row, EvalBudget::default());
         assert_eq!(outcome.status, EvalStatus::Error);
-        assert!(outcome
-            .reason
-            .as_deref()
-            .is_some_and(|r| r.contains("JS safe range")));
+        assert!(outcome.reason.as_deref().is_some_and(|r| r.contains("JS safe range")));
     }
 
     #[test]
@@ -549,10 +465,7 @@ mod tests {
 
         let outcome = evaluate_predicate(&predicate, &int_fields(), &row, EvalBudget::default());
         assert_eq!(outcome.status, EvalStatus::Error);
-        assert!(outcome
-            .reason
-            .as_deref()
-            .is_some_and(|r| r.contains("JS safe range")));
+        assert!(outcome.reason.as_deref().is_some_and(|r| r.contains("JS safe range")));
     }
 
     #[test]

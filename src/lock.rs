@@ -26,9 +26,7 @@ impl SemanticLockPin {
     /// `sha256:<64 hex>` 格式时返回 [`OdeError::LockMismatch`]。
     pub fn validate_format(&self) -> Result<(), OdeError> {
         if self.domain.trim().is_empty() {
-            return Err(OdeError::LockMismatch(
-                "domain must not be empty".to_owned(),
-            ));
+            return Err(OdeError::LockMismatch("domain must not be empty".to_owned()));
         }
         if self.version == "latest" || self.version.split('.').count() != 3 {
             return Err(OdeError::LockMismatch(format!(

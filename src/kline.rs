@@ -240,10 +240,7 @@ fn validate_kline_boundary_with_policy(
     let mut violations = Vec::new();
 
     if let Err(err) = sample.series_key.canonical_key() {
-        violations.push(BoundaryViolation {
-            rule_id: "c04-series-key",
-            detail: err.to_string(),
-        });
+        violations.push(BoundaryViolation { rule_id: "c04-series-key", detail: err.to_string() });
     }
 
     match policy {
@@ -259,11 +256,8 @@ fn validate_kline_boundary_with_policy(
             }
         }
         EpochWindowPolicy::SignedV2 => {
-            for ts in [
-                sample.open_time_ms,
-                sample.close_time_exclusive_ms,
-                sample.available_at_ms,
-            ] {
+            for ts in [sample.open_time_ms, sample.close_time_exclusive_ms, sample.available_at_ms]
+            {
                 if let Err(violation) = validate_signed_epoch_ms(ts) {
                     violations.push(violation);
                 }
@@ -436,12 +430,7 @@ mod tests {
             );
         }
 
-        for invalid in [
-            i64::MIN,
-            MIN_SIGNED_EPOCH_MS - 1,
-            MAX_SIGNED_EPOCH_MS + 1,
-            i64::MAX,
-        ] {
+        for invalid in [i64::MIN, MIN_SIGNED_EPOCH_MS - 1, MAX_SIGNED_EPOCH_MS + 1, i64::MAX] {
             let err = validate_signed_epoch_ms(invalid)
                 .expect_err("out-of-bounds signed epoch_ms must fail");
             assert_eq!(err.rule_id, "signed-epoch-ms-v2");
@@ -465,12 +454,7 @@ mod tests {
             );
         }
 
-        for invalid in [
-            i64::MIN,
-            MIN_SIGNED_UNIX_NS - 1,
-            MAX_SIGNED_UNIX_NS + 1,
-            i64::MAX,
-        ] {
+        for invalid in [i64::MIN, MIN_SIGNED_UNIX_NS - 1, MAX_SIGNED_UNIX_NS + 1, i64::MAX] {
             let err = validate_signed_unix_ns(invalid)
                 .expect_err("out-of-bounds signed unix_ns must fail");
             assert_eq!(err.rule_id, "signed-unix-ns-v2");
@@ -497,13 +481,8 @@ mod tests {
             validate_kline_boundary_v2(&inverted_window).expect_err("empty window must fail");
         assert!(errs.iter().any(|v| v.rule_id == "window-half-open"));
 
-        let out_of_bounds = sample_kline(
-            &key,
-            MIN_SIGNED_EPOCH_MS - 1,
-            0,
-            -1_000,
-            KlineLifecycleState::Open,
-        );
+        let out_of_bounds =
+            sample_kline(&key, MIN_SIGNED_EPOCH_MS - 1, 0, -1_000, KlineLifecycleState::Open);
         let errs = validate_kline_boundary_v2(&out_of_bounds)
             .expect_err("out-of-bounds signed epoch must fail");
         assert!(errs.iter().any(|v| v.rule_id == "signed-epoch-ms-v2"));
